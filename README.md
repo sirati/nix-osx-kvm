@@ -16,6 +16,8 @@ flake.nix                 packages, apps, devShell, NixOS module, checks
 pkgs/osx-kvm/src.nix      the pin: upstream rev + hash, plus the OcBinaryData submodule rev
 pkgs/osx-kvm/default.nix  the package (patched scripts + wrappers)
 nixos/osx-kvm.nix         the NixOS module
+pkgs/vm-manager/         Python template/instance manager and synthetic tests
+nixos/vm-manager.nix     optional capped user-session manager configuration
 ```
 
 The `resources/OcBinaryData` git submodule is pinned separately (it is needed to rebuild
@@ -54,6 +56,58 @@ overlay) and use the short forms: `osx-kvm setup`, `osx-kvm fetch --shortname so
 The **VM directory** holds everything mutable (disk images, recovery image, writable
 NVRAM) and defaults to the current working directory; override with `OSX_KVM_DIR=/path`.
 The read-only upstream tree (scripts, OpenCore, firmware) stays in the Nix store.
+
+### Managed templates and instances
+
+`nix run .#manager -- --help` runs the Python manager with QEMU, OpenSSH and
+systemd tools supplied by Nix. `nix build .#osx-kvm-manager` builds and tests
+that package. The existing default application and boot commands remain available.
+
+The manager imports a cleanly stopped, prepared installation as an immutable
+template, creates copy-on-write instances with distinct ports/MACs/UUIDs, and
+supports start, SSH shutdown, snapshot, reset, recovery and disk-chain checks.
+Its runtime store defaults to `$XDG_DATA_HOME/osx-kvm`, or
+`~/.local/share/osx-kvm`. Set `OSX_KVM_VM_ROOT` or pass `--root` to use a
+different store. Templates, overlays, firmware state and guest SSH credentials
+stay in that private runtime directory. No VM disk images are stored in Git
+or included in the manager package.
+
+On NixOS, enable its user-session memory slice and package with:
+
+```nix
+virtualisation.osx-kvm.manager = {
+  enable = true;
+  memoryMax = 10000000000;
+};
+```
+
+This option is available through `nixosModules.default`, or the standalone
+`nixosModules.vm-manager`. Each VM runs as a foreground process in a user
+service under `osx-kvm-vms.slice`. The shared memory cap includes overhead;
+swap is disabled. Launch refuses a missing or mismatched slice. No NixOS
+configuration is switched by running the CLI.
+
+For an existing prepared installation:
+
+```sh
+nix run .#manager -- --root /path/to/private-store import /path/to/prepared-vm clean --clean-shutdown
+nix run .#manager -- --root /path/to/private-store clone test --template clean
+nix run .#manager -- --root /path/to/private-store start test
+nix run .#manager -- --root /path/to/private-store stop test
+```
+
+Import moves the stopped `mac_hdd_ng.img` into the store, so source and store
+must be on the same filesystem. It also requires writable NVRAM input,
+`OVMF_CODE_4M.fd`, a guest-access `credentials.json` naming the SSH user,
+`id_ed25519` and `id_ed25519.pub`, and an OpenCore image under
+`OpenCore/OpenCore.qcow2`. The older `helpers/OpenCore-debug.qcow2` layout
+is also accepted. These private inputs are prepared outside this repository;
+the manager does not install macOS or configure guest login automatically.
+
+`snapshot` and `reset` require a clean shutdown and refuse open disks.
+Interrupted disk/NVRAM transitions retain a recovery journal. Tests exercise
+these operations using small synthetic qcow2 files; they never boot a macOS
+guest or use existing VM images.
 
 ### Network exposure is opt-in (no surprises)
 

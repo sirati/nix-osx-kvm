@@ -32,13 +32,13 @@
           pin="$root/pkgs/osx-kvm/src.nix"
 
           echo "Resolving current upstream HEAD..."
-          new_rev="$(git ls-remote https://github.com/kholia/OSX-KVM HEAD | cut -f1)"
+          new_rev="$(git ls-remote git@github.com:kholia/OSX-KVM.git HEAD | cut -f1)"
           echo "New revision: $new_rev"
 
           echo "Resolving the resources/OcBinaryData submodule revision..."
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          git clone --quiet https://github.com/kholia/OSX-KVM "$tmp/osx"
+          git clone --quiet git@github.com:kholia/OSX-KVM.git "$tmp/osx"
           sub_rev="$(git -C "$tmp/osx" ls-tree "$new_rev" resources/OcBinaryData | awk '{print $3}')"
           if [ -z "$sub_rev" ]; then
             echo "error: could not determine the OcBinaryData submodule revision" >&2
@@ -102,6 +102,7 @@
     {
       overlays.default = final: _prev: {
         osx-kvm = self.packages.${final.stdenv.hostPlatform.system}.osx-kvm;
+        osx-kvm-manager = self.packages.${final.stdenv.hostPlatform.system}.osx-kvm-manager;
       };
 
       packages = forAllSystems (
@@ -112,6 +113,7 @@
         in
         {
           inherit osx-kvm;
+          osx-kvm-manager = pkgs.callPackage ./pkgs/vm-manager { };
           default = osx-kvm;
         }
       );
@@ -127,6 +129,10 @@
         in
         {
           default = app "osx-kvm";
+          manager = {
+            type = "app";
+            program = "${self.packages.${system}.osx-kvm-manager}/bin/osx-kvm-manager";
+          };
           setup = app "osx-kvm-vm-setup";
           fetch = app "osx-kvm-fetch-macos";
           convert = app "osx-kvm-dmg2img";
@@ -154,6 +160,7 @@
           default = pkgs.mkShell {
             packages = with pkgs; [
               self.packages.${system}.osx-kvm
+              self.packages.${system}.osx-kvm-manager
               # For rebuilding OpenCore/OpenCore.qcow2 via
               # OpenCore/opencore-image-ng.sh (guestfish):
               libguestfs-with-appliance
@@ -174,13 +181,14 @@
         lib,
         ...
       }: {
-        imports = [ ./nixos/osx-kvm.nix ];
+        imports = [ ./nixos/osx-kvm.nix ./nixos/vm-manager.nix ];
         virtualisation.osx-kvm.package = lib.mkOptionDefault (
           self.packages.${pkgs.stdenv.hostPlatform.system}.osx-kvm
           or (throw "osx-kvm: no package for system ${pkgs.stdenv.hostPlatform.system}")
         );
       };
       nixosModules.osx-kvm = self.nixosModules.default;
+      nixosModules.vm-manager = import ./nixos/vm-manager.nix;
 
       checks = forAllSystems (
         system:
@@ -190,6 +198,29 @@
           lib = nixpkgs.lib;
         in
         {
+          manager = self.packages.${system}.osx-kvm-manager;
+          manager-module =
+            let
+              evaluated = nixpkgs.lib.nixosSystem {
+                inherit system;
+                modules = [
+                  self.nixosModules.vm-manager
+                  { virtualisation.osx-kvm.manager = { enable = true; memoryMax = 12000000000; }; }
+                ];
+              };
+              cfg = evaluated.config.virtualisation.osx-kvm.manager;
+              slice = evaluated.config.systemd.user.slices.osx-kvm-vms;
+            in pkgs.runCommand "osx-kvm-manager-module-check" {
+              memoryMax = toString slice.sliceConfig.MemoryMax;
+              swapMax = toString slice.sliceConfig.MemorySwapMax;
+              manager = cfg.package;
+            } ''
+              test "$memoryMax" = 12000000000
+              test "$swapMax" = 0
+              "$manager/bin/osx-kvm-manager" --help > /dev/null
+              grep -q 'OSX_KVM_MEMORY_MAX.*12000000000' "$manager/bin/osx-kvm-manager"
+              touch "$out"
+            '';
           # Smoke-test the wrappers in a sandbox (no KVM required).
           smoke = pkgs.runCommand "osx-kvm-smoke" { } ''
             export PATH="${pkg}/bin:$PATH"

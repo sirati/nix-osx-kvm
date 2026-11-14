@@ -1,2 +1,17 @@
 /result
 /result-*
+
+# Writable VM data and private guest access stay outside source control.
+*.qcow2
+*.img
+*.dmg
+*.iso
+*.fd
+*.pid
+*.sock
+__pycache__/
+/vm-store/
+/instances/
+/templates/
+credentials.json
+id_ed25519*
