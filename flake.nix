@@ -32,13 +32,13 @@
           pin="$root/pkgs/osx-kvm/src.nix"
 
           echo "Resolving current upstream HEAD..."
-          new_rev="$(git ls-remote git@github.com:kholia/OSX-KVM.git HEAD | cut -f1)"
+          new_rev="$(git ls-remote https://github.com/kholia/OSX-KVM.git HEAD | cut -f1)"
           echo "New revision: $new_rev"
 
           echo "Resolving the resources/OcBinaryData submodule revision..."
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          git clone --quiet git@github.com:kholia/OSX-KVM.git "$tmp/osx"
+          git clone --quiet https://github.com/kholia/OSX-KVM.git "$tmp/osx"
           sub_rev="$(git -C "$tmp/osx" ls-tree "$new_rev" resources/OcBinaryData | awk '{print $3}')"
           if [ -z "$sub_rev" ]; then
             echo "error: could not determine the OcBinaryData submodule revision" >&2
