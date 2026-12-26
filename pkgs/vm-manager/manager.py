@@ -22,6 +22,16 @@ VM_MEMORY_MAX = int(os.environ.get("OSX_KVM_MEMORY_MAX", "10000000000"))
 VM_OVERHEAD = 1024 * 1024 * 1024
 DEFAULT_RAM_MIB = 6144
 AUDIO_PROFILES = ("none", "usb-null")
+FORBIDDEN_QEMU_FLAGS = frozenset({"daemonize", "pidfile", "uuid", "name", "readconfig"})
+
+
+def validate_qemu_extra(extra):
+    if not isinstance(extra, list) or not all(isinstance(x, str) for x in extra):
+        raise Error("--qemu-extra must be a JSON list of strings")
+    for argument in extra:
+        if argument.startswith("-") and argument.lstrip("-").split("=", 1)[0] in FORBIDDEN_QEMU_FLAGS:
+            raise Error(f"Extra QEMU argument cannot override managed process ownership: {argument}")
+    return extra
 
 
 class Error(Exception):
@@ -394,7 +404,7 @@ class Store:
                 "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{item['ssh_port']}-:22",
                 "-device", f"virtio-net-pci,netdev=net0,id=net0,mac={item['mac']}",
                 "-qmp", f"unix:{path / 'qmp.sock'},server=on,wait=off", "-monitor", "none",
-                "-device", "vmware-svga", "-display", "none", "-vnc", f"127.0.0.1:{item['vnc_port'] - 5900}", "-k", "en-us",
+                "-device", "vmware-svga", "-display", "none", "-vnc", f"127.0.0.1:{item['vnc_port'] - 5900},password=on", "-k", "en-us",
                 "-serial", f"file:{path / 'evidence/serial.log'}", "-pidfile", str(path / "qemu.pid"), *audio, *extra]
 
     def configure(self, name, ram_mib=None, shared_ram=None, qemu_extra=None, audio=None):
@@ -411,12 +421,7 @@ class Store:
         if shared_ram is not None:
             item["shared_ram"] = shared_ram
         if qemu_extra is not None:
-            value = json.loads(qemu_extra)
-            if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
-                raise Error("--qemu-extra must be a JSON list of strings")
-            if any(x in ("-daemonize", "-pidfile", "-uuid", "-name") for x in value):
-                raise Error("--qemu-extra must not override the manager's own process options")
-            item["qemu_extra"] = value
+            item["qemu_extra"] = validate_qemu_extra(json.loads(qemu_extra))
         write(path / "instance.json", item)
         print(json.dumps(item, indent=2))
 
@@ -509,10 +514,7 @@ class Store:
         command = self.qemu_command(path, item)
         # QEMU is always a foreground process owned by one capped systemd unit.
         # Extensions may add devices, but may not detach or replace manager identity.
-        forbidden = {"daemonize", "pidfile", "uuid", "name", "readconfig"}
-        for argument in item.get("qemu_extra", []):
-            if argument.startswith("-") and argument.lstrip("-").split("=", 1)[0] in forbidden:
-                raise Error(f"Extra QEMU argument cannot override managed process ownership: {argument}")
+        validate_qemu_extra(item.get("qemu_extra", []))
         reserved = self.admit(command)
         for file in (path / "qemu.pid", path / "qmp.sock", path / "clean-shutdown.json"):
             file.unlink(missing_ok=True)
@@ -752,7 +754,7 @@ class Store:
             expected = template.get("opencore_sha256", read(self.root / "store.json")["opencore_sha256"])
             if boot_hash != expected:
                 raise Error(f"Template boot image changed: {boot}")
-        elif str(Path(chain[1]["filename"]).resolve()) != str((self.templates / item["template"] / "disk.qcow2").resolve()):
+        elif len(chain) < 2 or str(Path(chain[1]["filename"]).resolve()) != str((self.templates / item["template"] / "disk.qcow2").resolve()):
             raise Error(f"Instance backing file disagrees with its manifest: {path}")
 
     def verify(self, name):

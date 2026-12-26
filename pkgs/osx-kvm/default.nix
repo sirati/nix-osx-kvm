@@ -256,9 +256,15 @@ let
   osxKvmLibvirtXmlBin = writeShellScriptBin "osx-kvm-libvirt-xml" ''
     ${preamble}
     set -euo pipefail
-    dir="''${OSX_KVM_DIR:-$PWD}"
-    sed "s|/home/CHANGEME/OSX-KVM|$dir|g" \
-      "${share}/macOS-libvirt-Catalina.xml" > "$dir/macos-libvirt.xml"
+    dir="''${1:-''${OSX_KVM_DIR:-$PWD}}"
+    python3 - "${share}/macOS-libvirt-Catalina.xml" "$dir/macos-libvirt.xml" "$dir" <<'PY'
+import pathlib
+import sys
+
+src, dst, target = sys.argv[1:4]
+text = pathlib.Path(src).read_text(encoding="utf-8")
+pathlib.Path(dst).write_text(text.replace("/home/CHANGEME/OSX-KVM", target), encoding="utf-8")
+PY
     echo "wrote $dir/macos-libvirt.xml (paths point at $dir)"
   '';
 

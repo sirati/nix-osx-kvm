@@ -22,6 +22,7 @@
           export PATH="${
             pkgs.lib.makeBinPath [
               pkgs.coreutils
+              pkgs.gawk
               pkgs.git
               pkgs.jq
               pkgs.nix
@@ -33,6 +34,10 @@
 
           echo "Resolving current upstream HEAD..."
           new_rev="$(git ls-remote https://github.com/kholia/OSX-KVM.git HEAD | cut -f1)"
+          if [ -z "$new_rev" ]; then
+            echo "error: could not resolve upstream OSX-KVM HEAD" >&2
+            exit 1
+          fi
           echo "New revision: $new_rev"
 
           echo "Resolving the resources/OcBinaryData submodule revision..."
@@ -47,13 +52,16 @@
           echo "Submodule revision: $sub_rev"
 
           fetch_hash() {
-            nix store prefetch-file --unpack --hash-type sha256 "$1" \
-              | sed -n "s/.*hash '\([^']*\)'.*/\1/p"
+            nix store prefetch-file --json --unpack --hash-type sha256 "$1" | jq -er .hash
           }
 
           echo "Fetching tarballs to compute hashes..."
           main_hash="$(fetch_hash "https://codeload.github.com/kholia/OSX-KVM/tar.gz/$new_rev")"
           sub_hash="$(fetch_hash "https://codeload.github.com/acidanthera/OcBinaryData/tar.gz/$sub_rev")"
+          if [ -z "$main_hash" ] || [ -z "$sub_hash" ]; then
+            echo "error: failed to compute tarball hashes" >&2
+            exit 1
+          fi
           echo "Main hash: $main_hash"
           echo "Submodule hash: $sub_hash"
 
@@ -225,12 +233,15 @@
           smoke = pkgs.runCommand "osx-kvm-smoke" { } ''
             export PATH="${pkg}/bin:$PATH"
             osx-kvm help > /dev/null
-            tmp="$PWD/vm-test"; mkdir "$tmp"
+            tmp="$PWD/vm|&test"; mkdir "$tmp"
             osx-kvm-vm-setup "$tmp"
             test -e "$tmp/OpenCore/OpenCore.qcow2"
             test -f "$tmp/OVMF_CODE_4M.fd"
             test -f "$tmp/OVMF_VARS-1920x1080.fd"
             test -L "$tmp/OVMF_CODE.fd"
+            osx-kvm-libvirt-xml "$tmp" > /dev/null
+            grep -Fq "$tmp" "$tmp/macos-libvirt.xml"
+            ! grep -Fq "/home/CHANGEME/OSX-KVM" "$tmp/macos-libvirt.xml"
             touch "$out"
           '';
 
@@ -323,6 +334,8 @@
               ''
                 echo "$execStart" | grep -q "osx-kvm-boot-headless"
                 echo "$tmpfiles" | grep -q "OpenCore"
+                echo "$tmpfiles" | grep -q "OVMF_VARS-1920x1080.fd 0660 root kvm"
+                echo "$tmpfiles" | grep -q "OVMF_VARS.fd 0660 root kvm"
                 echo "$modprobe" | grep -q "ignore_msrs"
                 echo "$udevRules" | grep -q "vfio"
                 # no surprises: defaults are localhost VNC + password, no

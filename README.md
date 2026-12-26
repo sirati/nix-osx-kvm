@@ -1,4 +1,4 @@
-# kvm-macos
+# nix-osx-kvm
 
 Nix packaging and NixOS configuration for [kholia/OSX-KVM](https://github.com/kholia/OSX-KVM)
 (macOS on QEMU/KVM, no Mac hardware required).
@@ -129,12 +129,12 @@ yourself to `kvm`/`input` (`libvirtd` for libvirt) and re-login, as upstream req
 ```nix
 # flake.nix
 {
-  inputs.kvm-macos.url = "github:<you>/kvm-macos";  # or any local path / git+file:// URL
+  inputs.nix-osx-kvm.url = "github:<you>/nix-osx-kvm";  # or any local path / git+file:// URL
 
-  outputs = { self, nixpkgs, kvm-macos }: {
+  outputs = { self, nixpkgs, nix-osx-kvm }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
-      modules = [ ./configuration.nix kvm-macos.nixosModules.default ];
+      modules = [ ./configuration.nix nix-osx-kvm.nixosModules.default ];
     };
   };
 }
@@ -173,7 +173,7 @@ What the module maps to upstream:
 |---|---|
 | copy `kvm.conf` / `kvm_amd.conf` to `/etc/modprobe.d/` | `boot.extraModprobeConfig` (read from the pinned checkout) |
 | `echo 1 > /sys/module/kvm/parameters/ignore_msrs` | `osx-kvm-kvm-tweaks.service` |
-| add user to `kvm`, `libvirt`, `input` | `users.users.<name>.extraGroups` |
+| add user to `kvm`, `libvirt`, `input` | `users.groups.{kvm,input,libvirtd}.members` |
 | `vfio-kvm.rules`, USB rules | `services.udev.extraRules` |
 | `virt-manager` / libvirt flow | `virtualisation.libvirtd` + `macos-libvirt.xml` in the VM dir |
 | working-directory setup | tmpfiles rules create the VM dir, firmware copies and the OpenCore link |

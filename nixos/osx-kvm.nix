@@ -293,9 +293,9 @@ in
       "d ${cfg.vmDir} 0770 root kvm - -"
       "L+ ${cfg.vmDir}/OpenCore - - - - ${cfg.package}/share/osx-kvm/OpenCore"
       "C  ${cfg.vmDir}/OVMF_CODE_4M.fd 0444 root root - ${cfg.package}/share/osx-kvm/OVMF_CODE_4M.fd"
-      "C  ${cfg.vmDir}/OVMF_VARS-1920x1080.fd 0644 root root - ${cfg.package}/share/osx-kvm/OVMF_VARS-1920x1080.fd"
-      "C  ${cfg.vmDir}/OVMF_VARS-1024x768.fd 0644 root root - ${cfg.package}/share/osx-kvm/OVMF_VARS-1024x768.fd"
-      "C  ${cfg.vmDir}/OVMF_VARS.fd 0644 root root - ${cfg.package}/share/osx-kvm/OVMF_VARS.fd"
+      "C  ${cfg.vmDir}/OVMF_VARS-1920x1080.fd 0660 root kvm - ${cfg.package}/share/osx-kvm/OVMF_VARS-1920x1080.fd"
+      "C  ${cfg.vmDir}/OVMF_VARS-1024x768.fd 0660 root kvm - ${cfg.package}/share/osx-kvm/OVMF_VARS-1024x768.fd"
+      "C  ${cfg.vmDir}/OVMF_VARS.fd 0660 root kvm - ${cfg.package}/share/osx-kvm/OVMF_VARS.fd"
       "L+ ${cfg.vmDir}/OVMF_CODE.fd - - - - ${cfg.vmDir}/OVMF_CODE_4M.fd"
     ] ++ lib.optionals cfg.libvirt.enable [
       "L+ ${cfg.vmDir}/macos-libvirt.xml - - - - ${libvirtXml}"

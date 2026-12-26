@@ -425,5 +425,39 @@ m.Store(sys.argv[2]).snapshot('killed','killed-save')
         self.cli("clone", "../escape", "--template", "clean", success=False)
         self.cli("verify", "one")
 
+    def test_qemu_command_enables_vnc_password_auth(self):
+        self.cli("clone", "vnc-auth", "--template", "clean")
+        spec = importlib.util.spec_from_file_location("macvm_vnc", SOURCE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        store = module.Store(self.root)
+        path, item = store.instance("vnc-auth")
+        command = store.qemu_command(path, item)
+        vnc_arg = command[command.index("-vnc") + 1]
+        self.assertEqual(vnc_arg, f"127.0.0.1:{item['vnc_port'] - 5900},password=on")
+
+    def test_configure_rejects_same_forbidden_qemu_flags_as_start(self):
+        self.cli("clone", "flags", "--template", "clean")
+        for extra in (
+            ["-readconfig", "/tmp/cfg"],
+            ["--readconfig=/tmp/cfg"],
+            ["--daemonize"],
+            ["-pidfile=/tmp/pid"],
+            ["--name=other"],
+            ["-uuid=00000000-0000-0000-0000-000000000000"],
+        ):
+            with self.subTest(extra=extra):
+                result = self.cli("configure", "flags", "--qemu-extra", json.dumps(extra), success=False)
+                self.assertIn("cannot override managed process ownership", result.stderr)
+
+    def test_verify_reports_clean_error_on_flattened_instance_disk(self):
+        self.cli("clone", "flat", "--template", "clean")
+        disk = self.root / "instances/flat/disk.qcow2"
+        disk.unlink()
+        subprocess.run(["qemu-img", "create", "-f", "qcow2", str(disk), "16M"], check=True, capture_output=True)
+        result = self.cli("verify", "flat", success=False)
+        self.assertIn("Instance backing file disagrees with its manifest", result.stderr)
+        self.assertNotIn("IndexError", result.stderr)
+
 
 unittest.main(verbosity=2)
